@@ -32,16 +32,13 @@ from utils.calculations import (
     get_metrics_for_threshold,
     get_geographic_rates_for_threshold,
     calculate_geographic_disparity,
-    calculate_stakeholder_scores,
-    find_best_balanced_threshold,
+    get_stakeholder_perspectives,
     get_delta_vs_reference,
     is_standard_threshold
 )
 from utils.visualizations import (
     create_cost_risk_chart,
     create_geographic_fairness_chart,
-    get_score_color,
-    get_score_emoji,
     COLORS
 )
 
@@ -237,61 +234,188 @@ def render_geographic_fairness_chart(threshold: float):
     )
 
 
-def render_stakeholder_scorecard(threshold: float):
-    """Render the stakeholder scorecard."""
-    st.markdown("### Stakeholder Alignment Scorecard")
+def render_stakeholder_perspectives(threshold: float):
+    """Render neutral stakeholder perspective cards without status indicators."""
+    st.markdown(
+        f"### Stakeholder Perspectives at Threshold {threshold:.2f}",
+    )
 
-    scores = calculate_stakeholder_scores(threshold)
+    perspectives = get_stakeholder_perspectives(threshold)
 
-    # Create columns for each stakeholder
-    col1, col2, col3, col4 = st.columns(4)
+    # Create two rows of two columns each for the four stakeholders
+    col1, col2 = st.columns(2)
 
-    stakeholder_info = [
-        ("CFO", "cfo", "Cost efficiency", "Lower cost = higher score"),
-        ("CSO", "cso", "Risk coverage", "Fewer missed risks = higher score"),
-        ("Supplier Relations", "relations", "Supplier burden", "Fewer flagged = higher score"),
-        ("Fairness", "fairness", "Geographic equity", "Lower disparity = higher score")
-    ]
+    # First row: CFO and CSO
+    with col1:
+        render_cfo_card(perspectives["cfo"], threshold)
 
-    for col, (name, key, desc, formula) in zip([col1, col2, col3, col4], stakeholder_info):
-        with col:
-            score = scores[key]
-            emoji = get_score_emoji(score)
-            color = get_score_color(score)
+    with col2:
+        render_cso_card(perspectives["cso"], threshold)
 
-            st.markdown(f"**{name}** {emoji}")
-            st.markdown(f"<span style='font-size: 24px; color: {color};'>{score:.1f}/10</span>",
-                       unsafe_allow_html=True)
-            st.caption(f"{desc}")
+    col3, col4 = st.columns(2)
 
-            # Progress bar
-            progress = score / 10.0
-            st.progress(progress)
+    # Second row: Supplier Relations and General Counsel
+    with col3:
+        render_relations_card(perspectives["relations"])
 
-    # Overall score
+    with col4:
+        render_counsel_card(perspectives["counsel"])
+
+    # Key insight at bottom
     st.markdown("---")
-    overall = scores["overall"]
-    overall_emoji = get_score_emoji(overall)
-    overall_color = get_score_color(overall)
+    st.info(
+        "**KEY INSIGHT:** No single threshold satisfies all stakeholders. "
+        "Explore different thresholds to understand the trade-offs."
+    )
 
-    col_overall, col_tip = st.columns([1, 2])
 
-    with col_overall:
-        st.markdown(
-            f"**Overall Balance Score:** "
-            f"<span style='font-size: 28px; color: {overall_color};'>{overall:.1f}/10</span> {overall_emoji}",
-            unsafe_allow_html=True
-        )
+def render_cfo_card(cfo: dict, threshold: float):
+    """Render the CFO perspective card."""
+    st.markdown(
+        f"""
+        <div style='
+            border: 1px solid {COLORS["neutral"]};
+            border-radius: 10px;
+            padding: 15px;
+            margin-bottom: 10px;
+            background-color: white;
+        '>
+            <div style='font-size: 16px; font-weight: bold; color: {COLORS["primary"]}; border-bottom: 1px solid {COLORS["neutral"]}; padding-bottom: 8px; margin-bottom: 10px;'>
+                {cfo["role"]} ({cfo["name"]}) - {cfo["focus"]}
+            </div>
+            <div style='font-size: 14px; color: {COLORS["primary"]}; margin-bottom: 6px;'>
+                <strong>Prefers:</strong> Threshold {cfo["preferred_threshold"]:.2f} (${cfo["preferred_cost"]:.1f}M)
+            </div>
+            <div style='font-size: 14px; color: {COLORS["primary"]}; margin-bottom: 6px;'>
+                <strong>Current:</strong> Threshold {threshold:.2f} (${cfo["current_cost"]:.1f}M)
+            </div>
+            <div style='font-size: 14px; color: {COLORS["primary"]}; margin-bottom: 12px;'>
+                <strong>Gap:</strong> +${cfo["cost_gap"]:.1f}M (+{cfo["cost_gap_pct"]:.0f}% more expensive)
+            </div>
+            <div style='
+                font-size: 14px;
+                color: #555;
+                font-style: italic;
+                border-left: 3px solid {COLORS["secondary"]};
+                padding-left: 10px;
+            '>
+                "{cfo["quote"]}"
+            </div>
+        </div>
+        """,
+        unsafe_allow_html=True
+    )
 
-    with col_tip:
-        # Find and suggest best balanced threshold
-        best_threshold = find_best_balanced_threshold()
-        if abs(best_threshold - threshold) > 0.02:
-            best_scores = calculate_stakeholder_scores(best_threshold)
-            st.info(
-                f"💡 **TIP:** Try threshold **{best_threshold:.2f}** for better balance "
-                f"(overall score: {best_scores['overall']:.1f}/10)"
-            )
+
+def render_cso_card(cso: dict, threshold: float):
+    """Render the CSO perspective card."""
+    st.markdown(
+        f"""
+        <div style='
+            border: 1px solid {COLORS["neutral"]};
+            border-radius: 10px;
+            padding: 15px;
+            margin-bottom: 10px;
+            background-color: white;
+        '>
+            <div style='font-size: 16px; font-weight: bold; color: {COLORS["primary"]}; border-bottom: 1px solid {COLORS["neutral"]}; padding-bottom: 8px; margin-bottom: 10px;'>
+                {cso["role"]} ({cso["name"]}) - {cso["focus"]}
+            </div>
+            <div style='font-size: 14px; color: {COLORS["primary"]}; margin-bottom: 6px;'>
+                <strong>Prefers:</strong> Threshold {cso["preferred_threshold"]:.2f} ({cso["preferred_fn"]} false negatives)
+            </div>
+            <div style='font-size: 14px; color: {COLORS["primary"]}; margin-bottom: 6px;'>
+                <strong>Current:</strong> Threshold {threshold:.2f} ({cso["current_fn"]} false negatives)
+            </div>
+            <div style='font-size: 14px; color: {COLORS["primary"]}; margin-bottom: 12px;'>
+                <strong>Gap:</strong> +{cso["fn_gap"]} missed risks (+{cso["fn_gap_pct"]:.0f}% more)
+            </div>
+            <div style='
+                font-size: 14px;
+                color: #555;
+                font-style: italic;
+                border-left: 3px solid {COLORS["secondary"]};
+                padding-left: 10px;
+            '>
+                "{cso["quote"]}"
+            </div>
+        </div>
+        """,
+        unsafe_allow_html=True
+    )
+
+
+def render_relations_card(relations: dict):
+    """Render the Supplier Relations perspective card."""
+    st.markdown(
+        f"""
+        <div style='
+            border: 1px solid {COLORS["neutral"]};
+            border-radius: 10px;
+            padding: 15px;
+            margin-bottom: 10px;
+            background-color: white;
+        '>
+            <div style='font-size: 16px; font-weight: bold; color: {COLORS["primary"]}; border-bottom: 1px solid {COLORS["neutral"]}; padding-bottom: 8px; margin-bottom: 10px;'>
+                {relations["role"]} ({relations["name"]}) - {relations["focus"]}
+            </div>
+            <div style='font-size: 14px; color: {COLORS["primary"]}; margin-bottom: 12px;'>
+                <strong>Current:</strong> {relations["flagged_pct"]:.0f}% flagged ({relations["flagged_count"]} suppliers)
+            </div>
+            <div style='
+                font-size: 14px;
+                color: #555;
+                font-style: italic;
+                border-left: 3px solid {COLORS["secondary"]};
+                padding-left: 10px;
+            '>
+                "{relations["quote"]}"
+            </div>
+        </div>
+        """,
+        unsafe_allow_html=True
+    )
+
+
+def render_counsel_card(counsel: dict):
+    """Render the General Counsel perspective card."""
+    st.markdown(
+        f"""
+        <div style='
+            border: 1px solid {COLORS["neutral"]};
+            border-radius: 10px;
+            padding: 15px;
+            margin-bottom: 10px;
+            background-color: white;
+        '>
+            <div style='font-size: 16px; font-weight: bold; color: {COLORS["primary"]}; border-bottom: 1px solid {COLORS["neutral"]}; padding-bottom: 8px; margin-bottom: 10px;'>
+                {counsel["role"]} ({counsel["name"]}) - {counsel["focus"]}
+            </div>
+            <div style='font-size: 14px; color: {COLORS["primary"]}; margin-bottom: 6px;'>
+                <strong>Geographic disparity:</strong> {counsel["disparity"]:.1f} percentage points
+            </div>
+            <div style='font-size: 13px; color: {COLORS["primary"]}; margin-bottom: 4px;'>
+                (China: {counsel["china_rate"]:.1f}% | n=1,172)
+            </div>
+            <div style='font-size: 13px; color: {COLORS["primary"]}; margin-bottom: 4px;'>
+                (India: {counsel["india_rate"]:.1f}% | n=60)
+            </div>
+            <div style='font-size: 13px; color: {COLORS["primary"]}; margin-bottom: 12px;'>
+                (Other: {counsel["other_rate"]:.1f}% | n=14)
+            </div>
+            <div style='
+                font-size: 14px;
+                color: #555;
+                font-style: italic;
+                border-left: 3px solid {COLORS["secondary"]};
+                padding-left: 10px;
+            '>
+                "{counsel["quote"]}"
+            </div>
+        </div>
+        """,
+        unsafe_allow_html=True
+    )
 
 
 def render_discussion_prompts():
@@ -351,8 +475,8 @@ def main():
 
     st.markdown("---")
 
-    # Stakeholder scorecard
-    render_stakeholder_scorecard(threshold)
+    # Stakeholder perspectives (neutral comparison cards)
+    render_stakeholder_perspectives(threshold)
 
     st.markdown("---")
 

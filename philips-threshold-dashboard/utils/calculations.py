@@ -3,7 +3,7 @@ Metric calculations and interpolation logic for the Philips Threshold Dashboard.
 
 This module handles:
 - Linear interpolation for non-standard threshold values
-- Stakeholder score calculations
+- Neutral stakeholder perspective data (no status indicators)
 - Metric retrieval and caching
 """
 
@@ -176,65 +176,75 @@ def calculate_geographic_disparity(threshold: float) -> float:
     return max(rates.values()) - min(rates.values())
 
 
-@st.cache_data
-def calculate_stakeholder_scores(threshold: float) -> Dict[str, float]:
+def get_stakeholder_perspectives(threshold: float) -> Dict[str, Dict[str, Any]]:
     """
-    Calculate stakeholder alignment scores for a given threshold.
+    Get neutral stakeholder perspective data for a given threshold.
 
-    Scoring formulas:
-    - CFO: 10 * (1 - cost/8.0) - lower cost = higher score
-    - CSO: 10 * (1 - false_negatives/250) - fewer FN = higher score
-    - Relations: 10 * (1 - flagged/1000) - fewer flagged = higher score
-    - Fairness: 10 * (1 - disparity/30) - lower disparity = higher score
+    This provides factual comparisons without any status indicators,
+    suggestions, or value judgments about which threshold is better.
 
     Args:
         threshold: The threshold value
 
     Returns:
-        Dictionary with scores for each stakeholder perspective
+        Dictionary with perspective data for each stakeholder
     """
     metrics = get_metrics_for_threshold(threshold)
     disparity = calculate_geographic_disparity(threshold)
+    geo_rates = get_geographic_rates_for_threshold(threshold)
 
-    # Calculate individual scores (clamped to 0-10 range)
-    cfo_score = max(0, min(10, 10 * (1 - metrics["cost"] / 8.0)))
-    cso_score = max(0, min(10, 10 * (1 - metrics["false_negatives"] / 250)))
-    relations_score = max(0, min(10, 10 * (1 - metrics["flagged"] / 1000)))
-    fairness_score = max(0, min(10, 10 * (1 - disparity / 30)))
+    # CFO reference values (prefers threshold 0.50)
+    cfo_preferred_cost = 4.6  # Cost at threshold 0.50
+    cfo_cost_gap = metrics["cost"] - cfo_preferred_cost
+    cfo_cost_gap_pct = (cfo_cost_gap / cfo_preferred_cost) * 100 if cfo_preferred_cost > 0 else 0
 
-    overall_score = np.mean([cfo_score, cso_score, relations_score, fairness_score])
+    # CSO reference values (prefers threshold 0.70)
+    cso_preferred_fn = 119  # False negatives at threshold 0.70
+    cso_fn_gap = metrics["false_negatives"] - cso_preferred_fn
+    cso_fn_gap_pct = (cso_fn_gap / cso_preferred_fn) * 100 if cso_preferred_fn > 0 else 0
 
     return {
-        "cfo": round(cfo_score, 1),
-        "cso": round(cso_score, 1),
-        "relations": round(relations_score, 1),
-        "fairness": round(fairness_score, 1),
-        "overall": round(overall_score, 1)
+        "cfo": {
+            "name": "Hans Verhoeven",
+            "role": "CFO",
+            "focus": "Cost Minimization",
+            "preferred_threshold": 0.50,
+            "preferred_cost": cfo_preferred_cost,
+            "current_cost": metrics["cost"],
+            "cost_gap": cfo_cost_gap,
+            "cost_gap_pct": cfo_cost_gap_pct,
+            "quote": "I prefer closer to the $4-5M range we discussed. Have you considered threshold 0.50?"
+        },
+        "cso": {
+            "name": "Dr. Amelia Okonkwo",
+            "role": "CSO",
+            "focus": "Risk Mitigation",
+            "preferred_threshold": 0.70,
+            "preferred_fn": cso_preferred_fn,
+            "current_fn": metrics["false_negatives"],
+            "fn_gap": cso_fn_gap,
+            "fn_gap_pct": cso_fn_gap_pct,
+            "quote": "When we miss problematic suppliers and that becomes a front-page story, what's the cost to our brand? I'd push for 0.70 to catch more."
+        },
+        "relations": {
+            "name": "James Park",
+            "role": "Supplier Relations",
+            "focus": "Partnership",
+            "flagged_pct": metrics["flagged_pct"],
+            "flagged_count": metrics["flagged"],
+            "quote": f"We've spent five years building collaborative relationships through the SSP program. Flagging {metrics['flagged_pct']:.0f}% of suppliers sends a message about the partnership approach."
+        },
+        "counsel": {
+            "name": "Lisa Martinez",
+            "role": "General Counsel",
+            "focus": "Fairness",
+            "disparity": disparity,
+            "china_rate": geo_rates.get("China", 0),
+            "india_rate": geo_rates.get("India", 0),
+            "other_rate": geo_rates.get("Other", 0),
+            "quote": "If the model systematically flags certain regions at higher rates not because of actual sustainability differences but because of training data limitations, we have both a legal risk and an ethical problem."
+        }
     }
-
-
-def find_best_balanced_threshold() -> float:
-    """
-    Find the threshold that maximizes the minimum stakeholder score.
-    This represents the most balanced option across all perspectives.
-
-    Returns:
-        The threshold value with the best balance
-    """
-    best_threshold = 0.60
-    best_min_score = 0
-
-    # Check all thresholds from 0.45 to 0.75 in 0.01 increments
-    for thresh_int in range(45, 76):
-        threshold = thresh_int / 100
-        scores = calculate_stakeholder_scores(threshold)
-        min_score = min(scores["cfo"], scores["cso"], scores["relations"], scores["fairness"])
-
-        if min_score > best_min_score:
-            best_min_score = min_score
-            best_threshold = threshold
-
-    return best_threshold
 
 
 def get_delta_vs_reference(
